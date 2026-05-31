@@ -1,0 +1,16 @@
+# Data
+numpy>=1.24
+pandas>=2.0
+scipy>=1.10
+
+# ML
+scikit-learn>=1.3
+xgboost>=2.0
+shap>=0.44
+
+# Visualization
+matplotlib>=3.7
+plotly>=5.17
+
+# Dashboard
+streamlit>=1.28

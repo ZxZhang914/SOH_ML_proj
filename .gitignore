@@ -1,0 +1,12 @@
+data/raw/
+data/processed/
+# models/   # committed so HF Spaces can load them
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+*.egg-info/
+dist/
+.DS_Store
+.claude/
+models/lstm_soh.pt
