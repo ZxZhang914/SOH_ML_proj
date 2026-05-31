@@ -102,14 +102,19 @@ st.caption("Upload a cycle feature CSV to predict SOH, visualize degradation, an
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("Data source")
-    use_sample = st.button("⚡ Load sample data", use_container_width=True,
-                           help="Load 5 pre-computed cells from the HUST dataset")
+    if st.button("⚡ Load sample data", use_container_width=True,
+                 help="Load 5 pre-computed cells from the HUST dataset"):
+        st.session_state["df_raw"] = pd.read_csv(SAMPLE_PATH)
+
     st.markdown("— or —")
     uploaded = st.file_uploader(
         "Upload your own CSV",
         type="csv",
         help=f"Required columns: {', '.join(FEATURE_COLS)}",
     )
+    if uploaded is not None:
+        st.session_state["df_raw"] = pd.read_csv(uploaded)
+
     st.markdown("---")
     st.markdown("**Required columns**")
     for c in FEATURE_COLS:
@@ -119,14 +124,12 @@ with st.sidebar:
         st.download_button("⬇ Download sample CSV", f, file_name="sample_data.csv",
                            mime="text/csv", use_container_width=True)
 
-# ── Load data: sample button or file upload ───────────────────────────────────
-if use_sample:
-    df_raw = pd.read_csv(SAMPLE_PATH)
-elif uploaded is not None:
-    df_raw = pd.read_csv(uploaded)
-else:
+# ── Load data from session state ─────────────────────────────────────────────
+if "df_raw" not in st.session_state:
     st.info("Click **⚡ Load sample data** or upload your own CSV in the sidebar.")
     st.stop()
+
+df_raw = st.session_state["df_raw"]
 missing = [c for c in FEATURE_COLS if c not in df_raw.columns]
 if missing:
     st.error(f"Missing columns: {missing}")
