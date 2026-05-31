@@ -18,9 +18,10 @@ import plotly.graph_objects as go
 import matplotlib.pyplot as plt
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-ROOT = Path(__file__).parent.parent
+ROOT        = Path(__file__).parent.parent
 MODEL_PATH  = ROOT / "models" / "xgboost_soh.json"
 SCALER_PATH = ROOT / "models" / "scaler.pkl"
+SAMPLE_PATH = Path(__file__).parent / "sample_data.csv"
 
 FEATURE_COLS = [
     "v_mean", "v_std", "v_min", "v_max",
@@ -100,9 +101,12 @@ st.caption("Upload a cycle feature CSV to predict SOH, visualize degradation, an
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.header("Upload data")
+    st.header("Data source")
+    use_sample = st.button("⚡ Load sample data", use_container_width=True,
+                           help="Load 5 pre-computed cells from the HUST dataset")
+    st.markdown("— or —")
     uploaded = st.file_uploader(
-        "Cycle feature CSV",
+        "Upload your own CSV",
         type="csv",
         help=f"Required columns: {', '.join(FEATURE_COLS)}",
     )
@@ -111,15 +115,18 @@ with st.sidebar:
     for c in FEATURE_COLS:
         st.markdown(f"- `{c}`")
     st.markdown("---")
-    st.info("Generate this file by running `notebooks/01_eda.ipynb` and uploading `data/processed/features.csv`.")
+    with open(SAMPLE_PATH, "rb") as f:
+        st.download_button("⬇ Download sample CSV", f, file_name="sample_data.csv",
+                           mime="text/csv", use_container_width=True)
 
-# ── Guard: no upload ──────────────────────────────────────────────────────────
-if uploaded is None:
-    st.info("Upload a CSV in the sidebar to get started.")
+# ── Load data: sample button or file upload ───────────────────────────────────
+if use_sample:
+    df_raw = pd.read_csv(SAMPLE_PATH)
+elif uploaded is not None:
+    df_raw = pd.read_csv(uploaded)
+else:
+    st.info("Click **⚡ Load sample data** or upload your own CSV in the sidebar.")
     st.stop()
-
-# ── Load & validate data ──────────────────────────────────────────────────────
-df_raw = pd.read_csv(uploaded)
 missing = [c for c in FEATURE_COLS if c not in df_raw.columns]
 if missing:
     st.error(f"Missing columns: {missing}")
