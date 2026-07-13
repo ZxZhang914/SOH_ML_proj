@@ -8,19 +8,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import pickle
+import os
+
 import numpy as np
 import pandas as pd
+import requests
 import shap
 import streamlit as st
-import xgboost as xgb
 import plotly.graph_objects as go
 import matplotlib.pyplot as plt
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-ROOT        = Path(__file__).parent.parent
-MODEL_PATH  = ROOT / "models" / "xgboost_soh.json"
-SCALER_PATH = ROOT / "models" / "scaler.pkl"
+API_URL     = os.environ.get("SOH_API_URL", "http://127.0.0.1:8000")
 SAMPLE_PATH = Path(__file__).parent / "sample_data.csv"
 
 FEATURE_COLS = [
@@ -38,12 +37,27 @@ FEATURE_LABELS = {
 }
 
 
-# ── Model loading ─────────────────────────────────────────────────────────────
-@st.cache_resource
-def load_model():
-    model = xgb.XGBRegressor()
-    model.load_model(MODEL_PATH)
-    return model
+# ── API client ────────────────────────────────────────────────────────────────
+@st.cache_data(show_spinner=False)
+def api_post(endpoint: str, records: list[dict]) -> dict:
+    resp = requests.post(f"{API_URL}/{endpoint}", json={"cycles": records}, timeout=120)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def call_api(endpoint: str, features: pd.DataFrame) -> dict:
+    try:
+        return api_post(endpoint, features.to_dict("records"))
+    except requests.ConnectionError:
+        st.error(
+            f"Cannot reach the SOH API at `{API_URL}` — "
+            "start it with `uvicorn api.main:app --port 8000`."
+        )
+        st.stop()
+    except requests.HTTPError as e:
+        detail = e.response.json().get("detail", e.response.text[:300])
+        st.error(f"API error {e.response.status_code}: {detail}")
+        st.stop()
 
 
 # ── Plots ─────────────────────────────────────────────────────────────────────
@@ -143,15 +157,10 @@ if "cell_id" in df_raw.columns:
 else:
     df = df_raw.reset_index(drop=True)
 
-# ── Guard: model not trained ──────────────────────────────────────────────────
-if not MODEL_PATH.exists():
-    st.warning("Model not found — run `notebooks/02_modeling.ipynb` first.")
-    st.stop()
-
-# ── Predict ───────────────────────────────────────────────────────────────────
-model = load_model()
+# ── Predict (via API) ─────────────────────────────────────────────────────────
+pred = call_api("predict", df[FEATURE_COLS])
+df["soh_pred"] = pred["soh_pred"]
 X = df[FEATURE_COLS].values
-df["soh_pred"] = model.predict(X)
 
 # ── Top metrics ───────────────────────────────────────────────────────────────
 has_actual = "soh" in df.columns and df["soh"].notna().any()
@@ -168,10 +177,8 @@ if has_actual:
     col4.metric("RMSE", f"{rmse:.4f}")
 
 # EOL estimate
-eol_mask = df["soh_pred"] <= 0.8
-if eol_mask.any():
-    eol_cycle = df.index[eol_mask][0]
-    st.info(f"Estimated EOL (SOH ≤ 80%): **cycle {eol_cycle}**")
+if pred["eol_cycle"] is not None:
+    st.info(f"Estimated EOL (SOH ≤ 80%): **cycle {pred['eol_cycle']}**")
 
 # ── SOH curve ─────────────────────────────────────────────────────────────────
 st.plotly_chart(soh_curve(df), use_container_width=True)
@@ -179,8 +186,9 @@ st.plotly_chart(soh_curve(df), use_container_width=True)
 # ── SHAP ─────────────────────────────────────────────────────────────────────
 st.subheader("SHAP Explanations")
 
-explainer   = shap.TreeExplainer(model)
-shap_values = explainer.shap_values(X)
+explanation = call_api("explain", df[FEATURE_COLS])
+shap_values = np.array(explanation["shap_values"])
+base_value  = explanation["base_value"]
 
 tab1, tab2 = st.tabs(["Feature importance", "Single-cycle waterfall"])
 
@@ -197,7 +205,7 @@ with tab2:
     shap.waterfall_plot(
         shap.Explanation(
             values=shap_values[cycle_idx],
-            base_values=float(explainer.expected_value),
+            base_values=base_value,
             data=X[cycle_idx],
             feature_names=FEATURE_COLS,
         ),

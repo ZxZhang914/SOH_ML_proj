@@ -12,5 +12,10 @@ shap>=0.44
 matplotlib>=3.7
 plotly>=5.17
 
+# API
+fastapi>=0.110
+uvicorn>=0.29
+
 # Dashboard
 streamlit>=1.28
+requests>=2.31
