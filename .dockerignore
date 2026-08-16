@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.codex
+.claude
+.pytest_cache
+__pycache__
+*.pyc
+.ipynb_checkpoints
+.env
+*.egg-info
+data
+notebooks
+tests

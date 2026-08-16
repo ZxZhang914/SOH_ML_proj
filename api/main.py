@@ -14,7 +14,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
-import shap
 import xgboost as xgb
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -37,8 +36,11 @@ async def lifespan(app: FastAPI):
     if MODEL_PATH.exists():
         model = xgb.XGBRegressor()
         model.load_model(MODEL_PATH)
+        # The checked-in model was trained on CUDA. Always select the CPU in
+        # Spaces so inference does not probe for a GPU or retain GPU settings.
+        model.set_params(device="cpu", n_jobs=1)
+        model.get_booster().set_param({"device": "cpu", "nthread": 1})
         _state["model"]     = model
-        _state["explainer"] = shap.TreeExplainer(model)
     yield
     _state.clear()
 
@@ -120,9 +122,15 @@ def predict(req: PredictRequest) -> PredictResponse:
 def explain(req: PredictRequest) -> ExplainResponse:
     _require_model()
     X = _to_matrix(req.cycles)
-    shap_values = _state["explainer"].shap_values(X)
+    # XGBoost computes exact TreeSHAP contributions natively. The last column
+    # is the bias term; the preceding columns correspond to FEATURE_COLS.
+    contributions = _state["model"].get_booster().predict(
+        xgb.DMatrix(X, feature_names=FEATURE_COLS),
+        pred_contribs=True,
+        iteration_range=(0, _state["model"].best_iteration + 1),
+    )
     return ExplainResponse(
-        shap_values=shap_values.tolist(),
-        base_value=float(_state["explainer"].expected_value),
+        shap_values=contributions[:, :-1].tolist(),
+        base_value=float(contributions[0, -1]),
         feature_names=FEATURE_COLS,
     )

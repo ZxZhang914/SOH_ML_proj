@@ -13,10 +13,8 @@ import os
 import numpy as np
 import pandas as pd
 import requests
-import shap
 import streamlit as st
 import plotly.graph_objects as go
-import matplotlib.pyplot as plt
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 API_URL     = os.environ.get("SOH_API_URL", "http://127.0.0.1:8000")
@@ -193,25 +191,38 @@ base_value  = explanation["base_value"]
 tab1, tab2 = st.tabs(["Feature importance", "Single-cycle waterfall"])
 
 with tab1:
-    fig1, ax1 = plt.subplots(figsize=(7, 4))
-    shap.summary_plot(shap_values, X, feature_names=FEATURE_COLS,
-                      plot_type="bar", show=False)
-    ax1.set_xlabel("Mean |SHAP value|")
-    st.pyplot(fig1, use_container_width=True)
+    importance = np.abs(shap_values).mean(axis=0)
+    order = np.argsort(importance)
+    fig1 = go.Figure(go.Bar(
+        x=importance[order],
+        y=np.array(FEATURE_COLS)[order],
+        orientation="h",
+    ))
+    fig1.update_layout(
+        xaxis_title="Mean |SHAP value|",
+        yaxis_title="Feature",
+        height=400,
+        margin=dict(t=20, b=40),
+    )
+    st.plotly_chart(fig1, use_container_width=True)
 
 with tab2:
     cycle_idx = st.slider("Cycle index", 0, len(df) - 1, min(50, len(df) - 1))
-    fig2, ax2 = plt.subplots(figsize=(7, 4))
-    shap.waterfall_plot(
-        shap.Explanation(
-            values=shap_values[cycle_idx],
-            base_values=base_value,
-            data=X[cycle_idx],
-            feature_names=FEATURE_COLS,
-        ),
-        show=False,
+    cycle_shap = shap_values[cycle_idx]
+    fig2 = go.Figure(go.Waterfall(
+        orientation="h",
+        measure=["absolute"] + ["relative"] * len(FEATURE_COLS),
+        y=["Base value"] + FEATURE_COLS,
+        x=[base_value] + cycle_shap.tolist(),
+        text=[f"{base_value:.3f}"] + [f"{v:+.3f}" for v in cycle_shap],
+        connector={"line": {"color": "#888"}},
+    ))
+    fig2.update_layout(
+        title=f"Prediction: {base_value + cycle_shap.sum():.3f}",
+        xaxis_title="Model output (SOH)",
+        height=480,
     )
-    st.pyplot(fig2, use_container_width=True)
+    st.plotly_chart(fig2, use_container_width=True)
 
 # ── Feature trends ────────────────────────────────────────────────────────────
 st.subheader("Feature Trends")
