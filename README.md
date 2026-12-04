@@ -183,7 +183,7 @@ SOH_ML_proj/
 │   ├── extract.py        # Original full-discharge features + SOH computation
 │   └── window.py         # Partial-window features (shared by experiments and API)
 ├── models/
-│   ├── window/           # Deployed partial-window models (6 × XGBoost) + metadata.json
+│   ├── window/           # Deployed partial-window models (6 × XGBoost JSON) + metadata.json
 │   ├── xgboost_soh.json  # Original full-discharge XGBoost model (deprecated endpoints)
 │   └── scaler.pkl        # StandardScaler for LSTM features
 ├── api/
@@ -195,6 +195,8 @@ SOH_ML_proj/
 ├── tests/                # pytest suite (API contracts + feature extraction)
 ├── .github/workflows/
 │   └── ci.yml            # CI: pytest + Docker build on every push
+├── scripts/
+│   └── deploy_hf.sh      # Deploys main to the Hugging Face Space (see Deployment)
 ├── start.sh              # Launches API + dashboard in one container
 ├── Dockerfile
 ├── requirements.txt
@@ -227,6 +229,10 @@ pytest
 ```
 
 Covers the `/predict_window` contract (interval width equals the calibrated half-width, automatic width choice, warnings, 422 on malformed or too-short windows, 503 without models), a check that the API reproduces the training pipeline's predictions from raw samples for all six models, the window feature math on synthetic discharges, and the original endpoints (prediction shape, SHAP additivity, input validation). The same suite runs in GitHub Actions on every push, alongside a Docker image build check.
+
+## Deployment
+
+The Space is deployed from `main` with `bash scripts/deploy_hf.sh` (add `--dry-run` to preview). Hugging Face rejects binary files that are not stored with Xet, and the history of `main` contains binary report figures, so `git push hf main` is refused. The script pushes one commit on top of the Space's history whose tree is the tree of `main` without `reports/figures/`, and stops if it would add any other binary file. Models are stored as XGBoost JSON (text) for the same reason.
 
 ## Reproducing
 
