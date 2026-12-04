@@ -1,0 +1,4 @@
+# Extra dependencies for the scripts in experiments/ (not needed by the app, CI or Docker image)
+-r requirements.txt
+matplotlib>=3.7
+pyarrow>=14

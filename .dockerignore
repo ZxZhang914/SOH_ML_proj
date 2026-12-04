@@ -12,3 +12,5 @@ __pycache__
 data
 notebooks
 tests
+experiments
+reports
