@@ -94,13 +94,13 @@ def df_to_markdown(df: pd.DataFrame, floatfmt: str = ".4f") -> str:
     cols = list(df.columns)
     lines = ["| " + " | ".join(str(c) for c in cols) + " |",
              "|" + "|".join("---" for _ in cols) + "|"]
-    for _, row in df.iterrows():
-        cells = []
-        for c in cols:
-            v = row[c]
-            if isinstance(v, (float, np.floating)):
-                cells.append("" if np.isnan(v) else format(v, floatfmt))
-            else:
-                cells.append(str(v))
+    def fmt(v, is_float):
+        if is_float:
+            return "" if np.isnan(v) else format(v, floatfmt)
+        return str(v)
+
+    # format column by column: iterrows() would upcast integer columns to float
+    columns = [[fmt(v, pd.api.types.is_float_dtype(df[c])) for v in df[c]] for c in cols]
+    for cells in zip(*columns):
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
