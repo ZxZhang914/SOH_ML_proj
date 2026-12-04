@@ -1,0 +1,19 @@
+key,variant,trained,test_mae,test_rmse,gkf_mae_mean,gkf_mae_std,gkf_rmse_mean,gkf_rmse_std,cell_mae_mean,cell_mae_std,subset
+0,(reference) Constant: mean SOH of training cells,False,0.061186,0.072673,0.061865,0.000648,0.073723,0.000550,0.061750,0.003370,all_cycles
+1,Naive: i_mean x duration / first cycle,False,0.000729,0.000955,0.000929,0.000388,0.030757,0.066582,0.000902,0.001305,all_cycles
+1b,(extra) Naive with a global Q0 from training cells,False,0.007576,0.010733,0.009589,0.001621,0.040991,0.061689,0.008867,0.008300,all_cycles
+2,Coulomb counting: trapz |I|dt / first cycle,False,0.000983,0.001304,0.001100,0.000326,0.022712,0.047948,0.001059,0.000979,all_cycles
+2b,(extra) Coulomb counting per stage (skips inter-stage gaps),False,0.000296,0.000394,0.000416,0.000290,0.022286,0.048977,0.000391,0.000953,all_cycles
+3,"XGBoost, all 7 deployed features",True,0.017275,0.023460,0.017634,0.002539,0.023541,0.003267,0.017774,0.008977,all_cycles
+4,"XGBoost without i_mean, cycle_duration_s",True,0.032338,0.043330,0.030911,0.005236,0.041622,0.006916,0.030640,0.014466,all_cycles
+5,"XGBoost with only i_mean, cycle_duration_s",True,0.032492,0.041441,0.036058,0.007275,0.047859,0.011959,0.035643,0.021238,all_cycles
+5b,"(extra) as 5, colsample_bytree=1.0",True,0.014082,0.020177,0.012474,0.003176,0.017365,0.006252,0.012563,0.010811,all_cycles
+0,(reference) Constant: mean SOH of training cells,False,0.061186,0.072673,0.061865,0.000648,0.073723,0.000550,0.061750,0.003371,excl_paused_cycles
+1,Naive: i_mean x duration / first cycle,False,0.000729,0.000955,0.000756,0.000041,0.000979,0.000047,0.000754,0.000206,excl_paused_cycles
+1b,(extra) Naive with a global Q0 from training cells,False,0.007576,0.010733,0.009414,0.001820,0.012716,0.003027,0.008719,0.008231,excl_paused_cycles
+2,Coulomb counting: trapz |I|dt / first cycle,False,0.000983,0.001304,0.000974,0.000068,0.001286,0.000077,0.000952,0.000268,excl_paused_cycles
+2b,(extra) Coulomb counting per stage (skips inter-stage gaps),False,0.000296,0.000394,0.000289,0.000011,0.000385,0.000015,0.000283,0.000061,excl_paused_cycles
+3,"XGBoost, all 7 deployed features",True,0.017275,0.023460,0.017634,0.002540,0.023540,0.003268,0.017774,0.008978,excl_paused_cycles
+4,"XGBoost without i_mean, cycle_duration_s",True,0.032338,0.043330,0.030911,0.005237,0.041621,0.006917,0.030640,0.014466,excl_paused_cycles
+5,"XGBoost with only i_mean, cycle_duration_s",True,0.032492,0.041441,0.036058,0.007276,0.047857,0.011961,0.035642,0.021238,excl_paused_cycles
+5b,"(extra) as 5, colsample_bytree=1.0",True,0.014082,0.020177,0.012473,0.003178,0.017356,0.006262,0.012562,0.010811,excl_paused_cycles
