@@ -1,3 +1,4 @@
+import json
 import math
 
 import numpy as np
@@ -10,7 +11,7 @@ from api.main import FEATURE_COLS, _eol_cycle, _state
 def test_health(client):
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "model_loaded": True}
+    assert resp.json() == {"status": "ok", "model_loaded": True, "window_models_loaded": True}
 
 
 # ── /predict ──────────────────────────────────────────────────────────────────
@@ -23,6 +24,17 @@ def test_predict_returns_one_soh_per_cycle(client, cycles):
     assert all(math.isfinite(s) and 0.0 < s < 1.5 for s in body["soh_pred"])
 
 
+def test_full_discharge_endpoints_are_marked_deprecated(client, cycles):
+    for path in ("/predict", "/explain"):
+        resp = client.post(path, json={"cycles": cycles[:2]})
+        assert resp.status_code == 200
+        assert resp.headers["Deprecation"] == "true"
+    spec = client.get("/openapi.json").json()["paths"]
+    assert spec["/predict"]["post"]["deprecated"] is True
+    assert spec["/explain"]["post"]["deprecated"] is True
+    assert not spec["/predict_window"]["post"].get("deprecated", False)
+
+
 def test_predict_rejects_missing_field(client, cycles):
     bad = dict(cycles[0])
     del bad["v_mean"]
@@ -33,6 +45,14 @@ def test_predict_rejects_missing_field(client, cycles):
 def test_predict_rejects_nonpositive_duration(client, cycles):
     bad = dict(cycles[0], cycle_duration_s=-5)
     resp = client.post("/predict", json={"cycles": [bad]})
+    assert resp.status_code == 422
+
+
+def test_predict_rejects_non_finite_value(client, cycles):
+    # httpx refuses to encode NaN; send the (non-standard) JSON token directly
+    bad = dict(cycles[0], v_mean=float("nan"))
+    resp = client.post("/predict", content=json.dumps({"cycles": [bad]}),
+                       headers={"Content-Type": "application/json"})
     assert resp.status_code == 422
 
 
