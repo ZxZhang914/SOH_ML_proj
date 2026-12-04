@@ -40,7 +40,6 @@ import argparse
 import os
 import pickle
 import time
-import warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -54,18 +53,15 @@ import xgboost as xgb  # noqa: E402
 from common import (FIGURES_DIR, PROCESSED_DIR, RAW_DIR, REPORTS_DIR, ROOT, SEED,  # noqa: E402
                     XGB_PARAMS, cell_split, df_to_markdown, group_kfold,
                     list_cell_files, metrics)
+from src.features import window as wf  # noqa: E402
+from src.features.window import N_BOUNDARIES, Q_GRID, Q_MAX, Q_STEP, REF_CYCLES  # noqa: E402,F401
 
 CACHE_PATH = PROCESSED_DIR / "partial_window_grid.npz"
 NOMINAL_MAH = 1100.0
-Q_STEP = 5.0                       # grid resolution in mAh
-Q_MAX = 850.0                      # windows never extend past this (min capacity is 880 mAh)
-Q_GRID = np.arange(0.0, Q_MAX + Q_STEP / 2, Q_STEP)
-N_BOUNDARIES = 3                   # discharge_0|1, 1|2, 2|3
 WIDTHS = [25, 50, 100, 200, 300, 400, 600, 850]
 START_STEP = 100                   # window starts every 100 mAh (48 windows)
 INNER_SUBSAMPLE = 4                # every 4th cycle for the inner (selection) CV only
 MAE_TARGETS = [0.02, 0.015, 0.01, 0.0075]
-REF_CYCLES = 10                    # commissioning fingerprint: first 10 cycles of each cell
 
 # Palette (dataviz reference instance): categorical slots 1-3 and the blue sequential ramp
 C_TEXT, C_MUTED, C_GRID = "#191919", "#666666", "#d9d9d9"
@@ -87,16 +83,8 @@ def discharge_curve(df: pd.DataFrame):
     i = np.abs(d["Current (mA)"].to_numpy(dtype=float))
     v = d["Voltage (V)"].to_numpy(dtype=float)
     status = d["Status"].to_numpy()
-    change = np.flatnonzero(status[1:] != status[:-1]) + 1
-    starts, ends = np.r_[0, change], np.r_[change, len(status)]
-    q = np.empty(len(t))
-    stage = np.empty(len(t), dtype=np.int8)
-    acc = 0.0
-    for k, (s, e) in enumerate(zip(starts, ends)):
-        seg = np.r_[0.0, np.cumsum(0.5 * (i[s + 1:e] + i[s:e - 1]) * np.diff(t[s:e]))] / 3600.0
-        q[s:e] = acc + seg
-        acc = q[e - 1]
-        stage[s:e] = k
+    stage = np.r_[0, np.cumsum(status[1:] != status[:-1])].astype(np.int8)
+    q, ends = wf.charge_axis(t, i, stage)
     return t, i, v, q, stage, ends
 
 
@@ -113,17 +101,8 @@ def _process_cell(path: str):
         t, i, v, q, stage, ends = discharge_curve(df)
         if len(t) == 0:
             continue
-        # last sample with q <= grid point decides the stage of that grid point
-        j = np.clip(np.searchsorted(q, Q_GRID, side="right") - 1, 0, len(q) - 1)
-        V.append(np.interp(Q_GRID, q, v))
-        I.append(np.interp(Q_GRID, q, i))
-        T.append(np.interp(Q_GRID, q, t - t[0]))
-        S.append(stage[j])
-        b = np.full((N_BOUNDARIES, 5), np.nan)   # q_b, v_before, v_after, i_before, i_after
-        for k in range(min(N_BOUNDARIES, len(ends) - 1)):
-            e = ends[k]
-            b[k] = [q[e - 1], v[e - 1], v[e], i[e - 1], i[e]]
-        B.append(b)
+        for arr, x in zip((V, I, T, S, B), wf.resample(t, i, v, q, stage, ends)):
+            arr.append(x)
         ch = df[~df["Status"].str.contains("discharge", case=False, na=False)]
         CH.append([ch["Voltage (V)"].max(), ch["Current (mA)"].iloc[0] if len(ch) else np.nan])
         meta.append({"cell_id": cell_id, "cycle": cyc, "dq": dq[cyc], "soh": dq[cyc] / dq[first],
@@ -172,73 +151,8 @@ class Grid:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def window_features(g: Grid, a: float, b: float) -> pd.DataFrame:
-    """Features of the window [a, b] mAh using only grid points inside it."""
-    ia, ib = int(round(a / Q_STEP)), int(round(b / Q_STEP))
-    V = g.V[:, ia:ib + 1].astype(float)
-    I = g.I[:, ia:ib + 1].astype(float)
-    S = g.S[:, ia:ib + 1]
-    q = Q_GRID[ia:ib + 1]
-    n = V.shape[1]
-    f: dict[str, np.ndarray] = {}
-
-    # Shape of the voltage curve: 11 points evenly spaced over the window
-    for j, c in enumerate(np.round(np.linspace(0, n - 1, 11)).astype(int)):
-        f[f"v_p{j:02d}"] = V[:, c]
-    f["v_mean"] = V.mean(1)
-    f["v_std"] = V.std(1)
-    f["v_drop"] = V[:, 0] - V[:, -1]
-    f["i_mean"] = I.mean(1)
-    f["n_stages"] = (np.diff(S, axis=1) != 0).sum(1) + 1.0
-
-    # Per constant-current stage inside the window: level, slope and curvature of V(q)
-    x = (q - q.mean()) / 100.0                       # units of 100 mAh
-    for k in range(3):
-        m = (S == k).astype(float)
-        cnt = m.sum(1)
-        s = [(m * x ** p).sum(1) for p in range(5)]
-        tv = [(m * V * x ** p).sum(1) for p in range(3)]
-        with np.errstate(invalid="ignore", divide="ignore"):
-            slope = (s[0] * tv[1] - s[1] * tv[0]) / (s[0] * s[2] - s[1] ** 2)
-            A = np.stack([np.stack([s[0], s[1], s[2]], -1), np.stack([s[1], s[2], s[3]], -1),
-                          np.stack([s[2], s[3], s[4]], -1)], -2)
-            rhs = np.stack(tv, -1)
-            ok = cnt >= 4
-            curv = np.full(len(V), np.nan)
-            if ok.any():
-                curv[ok] = np.linalg.solve(A[ok], rhs[ok][..., None])[:, 2, 0]
-            f[f"s{k}_v_mean"] = np.where(cnt >= 1, tv[0] / cnt, np.nan)
-            f[f"s{k}_i"] = np.where(cnt >= 1, (m * I).sum(1) / cnt, np.nan)
-        f[f"s{k}_slope_mV_per_100mAh"] = np.where(cnt >= 3, slope * 1000, np.nan)
-        f[f"s{k}_curv"] = curv * 1000
-
-    # dV/dQ over 15 mAh spans within one stage, and the incremental capacity dQ/dV (ICA)
-    span = min(3, n - 1)
-    dvdq = (V[:, span:] - V[:, :-span]) / (span * Q_STEP) * 1e5        # mV per 100 mAh
-    valid = S[:, span:] == S[:, :-span]
-    dvdq = np.where(valid, dvdq, np.nan)
-    with np.errstate(all="ignore"):
-        f["dvdq_min"] = np.nanmin(dvdq, 1)
-        f["dvdq_median"] = np.nanmedian(dvdq, 1)
-        last_valid = np.where(valid.any(1), valid.shape[1] - 1 - np.argmax(valid[:, ::-1], 1), 0)
-        f["dvdq_end"] = np.where(valid.any(1), dvdq[np.arange(len(V)), last_valid], np.nan)
-        ica = np.where(valid, 1e5 / np.maximum(np.abs(dvdq), 0.1), -np.inf)   # mAh per V
-        arg = np.argmax(ica, 1)
-        has = valid.any(1)
-        f["ica_peak_mAh_per_V"] = np.where(has, ica[np.arange(len(V)), arg], np.nan)
-        vmid = 0.5 * (V[:, span:] + V[:, :-span])
-        f["ica_peak_v"] = np.where(has, vmid[np.arange(len(V)), arg], np.nan)
-        f["ica_peak_pos"] = np.where(has, arg / max(dvdq.shape[1] - 1, 1), np.nan)
-
-    # Current steps (stage boundaries) strictly inside the window: voltage jump and IR
-    for k in range(2):
-        qb, vb, va, ib_, ia_ = (g.B[:, k, c].astype(float) for c in range(5))
-        inside = (qb > a + Q_STEP) & (qb < b - Q_STEP)
-        dv, di = va - vb, ib_ - ia_                     # di > 0 when the current drops
-        f[f"step{k}_dv"] = np.where(inside, dv, np.nan)
-        f[f"step{k}_di"] = np.where(inside, di, np.nan)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            f[f"step{k}_r_mohm"] = np.where(inside & (np.abs(di) >= 500), dv / di * 1e6, np.nan)
-    return pd.DataFrame(f)
+    """Features of the window [a, b] mAh for every cycle (see src/features/window.py)."""
+    return wf.window_features(g.V, g.I, g.S, g.B, a, b)
 
 
 def add_reference(g: Grid, X: pd.DataFrame, n_ref: int = REF_CYCLES,
@@ -258,12 +172,9 @@ def add_reference(g: Grid, X: pd.DataFrame, n_ref: int = REF_CYCLES,
     for cid, rows in g.meta.groupby("cell_id", sort=False).indices.items():
         rows = rows[np.argsort(pos[rows])]
         head = R[rows[:n_ref]]
-        with warnings.catch_warnings():          # all-NaN columns (stage absent from window)
-            warnings.simplefilter("ignore", RuntimeWarning)
-            expanding = np.stack([np.nanmedian(head[:k + 1], axis=0) for k in range(len(head))])
+        expanding = np.stack([wf.fingerprint(head[:k + 1]) for k in range(len(head))])
         ref[rows] = expanding[np.minimum(pos[rows], len(head) - 1)]
-    delta = pd.DataFrame(F - ref, columns=[f"d_{c}" for c in X.columns])
-    return pd.concat([X.reset_index(drop=True), delta], axis=1)
+    return wf.with_delta(X, ref)
 
 
 def naive_in_window(g: Grid, a: float, b: float) -> np.ndarray:
