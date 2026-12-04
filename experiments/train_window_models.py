@@ -20,7 +20,7 @@ Usage (from the repo root; needs the raw data and the grid cache from partial_wi
     python experiments/train_window_models.py
 
 Outputs:
-    models/window/w{100,200,400}_{window,ref}.ubj
+    models/window/w{100,200,400}_{window,ref}.json   (XGBoost JSON: text, so the Space needs no binary files)
     models/window/metadata.json
     app/sample_windows.json
 """
@@ -65,7 +65,7 @@ def train_models(g: Grid, y, groups, fit, cal, test):
             pred = model.predict(F)
             resid = np.abs(y[test] - pred[test])
             key = model_key(width, tag)
-            path = MODEL_DIR / f"{key}.ubj"
+            path = MODEL_DIR / f"{key}.json"
             model.get_booster().save_model(path)
             Iw = g.I[fit, :int(round(width / 5.0)) + 1].astype(float)
             i_rel = (Iw.max(1) - Iw.min(1)) / Iw.mean(1)

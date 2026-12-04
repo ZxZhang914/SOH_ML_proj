@@ -95,7 +95,7 @@
   },
   "models": {
     "w100_window": {
-      "file": "w100_window.ubj",
+      "file": "w100_window.json",
       "width_mah": 100,
       "fingerprint": false,
       "feature_names": [
@@ -167,10 +167,10 @@
           "cell": 0.155771
         }
       },
-      "size_bytes": 856829
+      "size_bytes": 1051823
     },
     "w100_ref": {
-      "file": "w100_ref.ubj",
+      "file": "w100_ref.json",
       "width_mah": 100,
       "fingerprint": true,
       "feature_names": [
@@ -282,10 +282,10 @@
           "cell": 0.114143
         }
       },
-      "size_bytes": 854585
+      "size_bytes": 1051108
     },
     "w200_window": {
-      "file": "w200_window.ubj",
+      "file": "w200_window.json",
       "width_mah": 200,
       "fingerprint": false,
       "feature_names": [
@@ -357,10 +357,10 @@
           "cell": 0.263262
         }
       },
-      "size_bytes": 855333
+      "size_bytes": 1048876
     },
     "w200_ref": {
-      "file": "w200_ref.ubj",
+      "file": "w200_ref.json",
       "width_mah": 200,
       "fingerprint": true,
       "feature_names": [
@@ -472,10 +472,10 @@
           "cell": 0.119547
         }
       },
-      "size_bytes": 856489
+      "size_bytes": 1055166
     },
     "w400_window": {
-      "file": "w400_window.ubj",
+      "file": "w400_window.json",
       "width_mah": 400,
       "fingerprint": false,
       "feature_names": [
@@ -547,10 +547,10 @@
           "cell": 0.224769
         }
       },
-      "size_bytes": 856693
+      "size_bytes": 1051359
     },
     "w400_ref": {
-      "file": "w400_ref.ubj",
+      "file": "w400_ref.json",
       "width_mah": 400,
       "fingerprint": true,
       "feature_names": [
@@ -662,7 +662,7 @@
           "cell": 0.104285
         }
       },
-      "size_bytes": 857033
+      "size_bytes": 1056117
     }
   }
 }
